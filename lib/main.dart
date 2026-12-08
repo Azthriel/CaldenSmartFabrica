@@ -6,6 +6,7 @@ import 'package:caldensmartfabrica/devices/heladera.dart';
 import 'package:caldensmartfabrica/devices/millenium.dart';
 import 'package:caldensmartfabrica/devices/modulo.dart';
 import 'package:caldensmartfabrica/devices/rele1i1o.dart';
+import 'package:caldensmartfabrica/devices/riego027136.dart';
 import 'package:caldensmartfabrica/devices/termometro.dart';
 import 'package:caldensmartfabrica/devices/termotanque.dart';
 import 'package:caldensmartfabrica/firebase_options.dart';
@@ -113,6 +114,7 @@ class MyAppState extends State<MyApp> {
         '/rele1i1o': (context) => const Rele1i1oPage(),
         '/termometro': (context) => const TermometroPage(),
         '/termotanque': (context) => const TermotanquePage(),
+        '/riego027136': (context) => const Riego027136Page(),
       },
     );
   }

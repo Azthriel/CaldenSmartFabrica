@@ -59,6 +59,16 @@ class CalefactoresPageState extends State<CalefactoresPage> {
   int _sparkSpeed = 64;
   int _valvePulseTime = 5;
 
+  // Regulación de corriente pico (027000_IOT). Reemplaza al selector de tensión.
+  // Old gen (confirmado por firmware): TOOLS 027000_IOT[22](0-255), vars[13] = ipeak.
+  // TODO(firmware): confirmar la clave MessagePack para new gen.
+  static const int kCurrentRegMin = 0;
+  static const int kCurrentRegMax = 255;
+  static const int kCurrentRegDefault = 128;
+  static const int kCurrentRegToolsCmd = 22;
+  static const String kCurrentRegKey = 'current_regulation';
+  int _currentRegulation = kCurrentRegDefault;
+
   // Obtener el índice correcto para cada página
   int _getPageIndex(String pageType) {
     int index = 0;
@@ -279,6 +289,11 @@ class CalefactoresPageState extends State<CalefactoresPage> {
                         .toString()) ??
                 5
             : null;
+        bluetoothManager.data.containsKey(kCurrentRegKey)
+            ? _currentRegulation = _clampCurrentReg(int.tryParse(
+                (bluetoothManager.data[kCurrentRegKey] ?? kCurrentRegDefault)
+                    .toString()))
+            : null;
       });
     } else {
       setState(() {
@@ -291,6 +306,7 @@ class CalefactoresPageState extends State<CalefactoresPage> {
         _manualmode = manualControl;
         _sparkSpeed = int.tryParse(sparkSpeed) ?? 64;
         _valvePulseTime = int.tryParse(valvePulseTime) ?? 5;
+        _currentRegulation = _clampCurrentReg(int.tryParse(currentRegulation));
       });
     }
   }
@@ -635,15 +651,20 @@ class CalefactoresPageState extends State<CalefactoresPage> {
     }
   }
 
-  void sendVoltageLevel() {
+  int _clampCurrentReg(int? value) {
+    if (value == null) return kCurrentRegDefault;
+    return value.clamp(kCurrentRegMin, kCurrentRegMax).toInt();
+  }
+
+  void sendCurrentRegulation(int value) {
     if (newGen) {
       final map = {
-        "voltage_level": voltageLevel ? 24 : 12,
+        kCurrentRegKey: value,
       };
       List<int> messagePackData = serialize(map);
       bluetoothManager.appDataUuid.write(messagePackData);
     } else {
-      String data = '$pc[20](${voltageLevel ? 1 : 0})';
+      String data = '$pc[$kCurrentRegToolsCmd]($value)';
       bluetoothManager.toolsUuid.write(data.codeUnits);
     }
   }
@@ -1460,23 +1481,63 @@ class CalefactoresPageState extends State<CalefactoresPage> {
                       const SizedBox(
                         height: 10,
                       ),
+                      if (!newGen &&
+                          (supplyPresent.isNotEmpty ||
+                              lowBattery.isNotEmpty)) ...[
+                        buildText(
+                          text: '',
+                          textSpans: [
+                            if (supplyPresent.isNotEmpty)
+                              TextSpan(
+                                text:
+                                    'Fuente: ${supplyPresent == '1' ? 'PRESENTE' : 'AUSENTE'}\n',
+                              ),
+                            if (lowBattery.isNotEmpty)
+                              TextSpan(
+                                text:
+                                    'Batería: ${lowBattery == '1' ? 'BAJA / INESTABLE' : 'OK'}',
+                                style: TextStyle(
+                                  color: lowBattery == '1'
+                                      ? Colors.redAccent
+                                      : null,
+                                  fontWeight: lowBattery == '1'
+                                      ? FontWeight.bold
+                                      : null,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                       buildText(
-                        text:
-                            'Nivel de tensión: ${voltageLevel ? "24V" : "12V"}',
-                        fontSize: 20.0,
-                        textAlign: TextAlign.center,
-                        fontWeight: FontWeight.bold,
+                          text:
+                              'Regulación de corriente pico: $_currentRegulation'),
+                      SizedBox(
+                        width: MediaQuery.of(context).size.width * 0.8,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 30.0,
+                            valueIndicatorColor: color4,
+                            thumbColor: color1,
+                            activeTrackColor: color0,
+                            inactiveTrackColor: color3,
+                          ),
+                          child: Slider(
+                            value: _currentRegulation.toDouble(),
+                            onChanged: (value) {
+                              setState(() {
+                                _currentRegulation = value.round();
+                              });
+                            },
+                            onChangeEnd: (value) {
+                              registerActivity(pc, sn,
+                                  'Se modificó la regulación de corriente a ${value.round()}');
+                              sendCurrentRegulation(value.round());
+                            },
+                            min: kCurrentRegMin.toDouble(),
+                            max: kCurrentRegMax.toDouble(),
+                          ),
+                        ),
                       ),
-                      buildButton(
-                          onPressed: () {
-                            registerActivity(
-                                pc, sn, 'Se cambio el nivel de tensión');
-                            setState(() {
-                              voltageLevel = !voltageLevel;
-                            });
-                            sendVoltageLevel();
-                          },
-                          text: 'Cambiar nivel de \ntensión de la válvula'),
                     ],
                   ],
                 ],

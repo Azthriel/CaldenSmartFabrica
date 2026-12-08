@@ -142,7 +142,9 @@ bool hasSpark = false;
 String sparkSpeed = '';
 String valvePulseTime = '';
 bool offsetEnabled = true;
-bool voltageLevel = false; // false -> 12V | true -> 24V
+String currentRegulation = ''; // 027000_IOT: ipeak, regulación de corriente pico (0-255)
+String supplyPresent = ''; // 027000_IOT: '1' hay fuente | '0' no hay | '' sin dato
+String lowBattery = ''; // 027000_IOT: '1' batería baja o inestable | '0' ok | '' sin dato
 //*-Calefactores-*\\
 
 //*- Roller -*\\
@@ -2271,6 +2273,7 @@ class BluetoothManager {
   late BluetoothCharacteristic debugUuid;
   late BluetoothCharacteristic ioUuid;
   late BluetoothCharacteristic patitoUuid;
+  late BluetoothCharacteristic routineUuid; // 027136_IOT
 
   Future<bool> setup(BluetoothDevice connectedDevice) async {
     try {
@@ -2332,76 +2335,10 @@ class BluetoothManager {
         printLog("Software Version: $softwareVersion");
         printLog("Factory Mode: $factoryMode");
 
-        try {
-          BluetoothService wifiService = services.firstWhere(
-              (s) => s.uuid == Guid('312ccb9a-72aa-4b30-bfbd-2157050e2e43'));
-          wifiAvailableUuid = wifiService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('238297b6-1ca1-423d-a2c0-739871488c4a'));
-          wifiStoredUuid = wifiService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('bcbb4443-78a8-47cc-bb75-b9728847d5c4'));
-          wifiDataUuid = wifiService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('2470f494-f405-44ce-8e31-266090b79bd4'));
-          hasWifiService = true;
-        } catch (e) {
-          printLog("Error al configurar las variables de wifi: $e");
-          hasWifiService = false;
-        }
+        _setupNewGenServices(services);
 
-        try {
-          BluetoothService appService = services.firstWhere(
-              (s) => s.uuid == Guid('c3e7737a-46c0-434a-9d80-9acbff52cfc9'));
-          appDataUuid = appService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('1726c56f-8f91-4020-a54a-fc04d233edee'));
-          hasAppService = true;
-        } catch (e) {
-          printLog("Error al configurar el servicio de app: $e");
-          hasAppService = false;
-        }
-
-        try {
-          BluetoothService tempService = services.firstWhere(
-              (s) => s.uuid == Guid('f0eff885-8e19-4e39-af05-8bf44570dd25'));
-          temperatureUuid = tempService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('e6793e60-7326-4894-9bed-0984174778c0'));
-          hasTemperatureService = true;
-        } catch (e) {
-          printLog("Error al configurar el servicio de temperatura: $e");
-          hasTemperatureService = false;
-        }
-
-        try {
-          BluetoothService otaService = services.firstWhere(
-              (s) => s.uuid == Guid('1d16c562-f0e3-484f-ac35-02294691dcd7'));
-          otaBleUuid = otaService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('6af793f0-efc2-42f7-ad70-1b9ad5df5d98'));
-          otaWifiUuid = otaService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('8562865a-deff-49aa-ab96-010ea2d20b0b'));
-          hasOtaService = true;
-        } catch (e) {
-          printLog("Error al configurar el servicio OTA: $e");
-          hasOtaService = false;
-        }
-
-        try {
-          BluetoothService awsService = services.firstWhere(
-              (s) => s.uuid == Guid('7148ba3e-9d37-4f16-9f86-2be696350a97'));
-          awsUuid = awsService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('1387ef2f-ce09-4cfc-bb0e-80dd82d391de'));
-          hasAwsService = true;
-        } catch (e) {
-          printLog("Error al configurar el servicio AWS: $e");
-          hasAwsService = false;
-        }
-
-        try {
-          BluetoothService bluetoothService = services.firstWhere(
-              (s) => s.uuid == Guid('57a3a83d-0771-4bc6-801a-82516517f088'));
-          bleDataUuid = bluetoothService.characteristics.firstWhere(
-              (c) => c.uuid == Guid('6d698617-4d87-4400-8ff7-eb256ed17cef'));
-          hasBluetoothService = true;
-        } catch (e) {
-          printLog("Error al configurar el servicio Bluetooth: $e");
-          hasBluetoothService = false;
+        if (DeviceManager.getProductCode(deviceName) == '027136_IOT') {
+          _setupRiego027136(services);
         }
 
         printLog("¿Tiene logger ble? $hasLoggerBle");
@@ -2556,6 +2493,11 @@ class BluetoothManager {
               hasBatteryService = false;
             }
             break;
+          case '027136_IOT':
+            _setupRiego027136(services);
+            // Servicios del capítulo 07 del pliego (WiFi, APP, OTA, AWS, BLE)
+            _setupNewGenServices(services);
+            break;
         }
       }
 
@@ -2565,6 +2507,106 @@ class BluetoothManager {
       printLog('Stacktrace: $stackTrace', 'rojo');
 
       return Future.value(false);
+    }
+  }
+
+  /// Servicios BLE de nueva generación (MessagePack). Cada uno es opcional.
+  void _setupNewGenServices(List<BluetoothService> services) {
+    try {
+      BluetoothService wifiService = services.firstWhere(
+          (s) => s.uuid == Guid('312ccb9a-72aa-4b30-bfbd-2157050e2e43'));
+      wifiAvailableUuid = wifiService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('238297b6-1ca1-423d-a2c0-739871488c4a'));
+      wifiStoredUuid = wifiService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('bcbb4443-78a8-47cc-bb75-b9728847d5c4'));
+      wifiDataUuid = wifiService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('2470f494-f405-44ce-8e31-266090b79bd4'));
+      hasWifiService = true;
+    } catch (e) {
+      printLog("Error al configurar las variables de wifi: $e");
+      hasWifiService = false;
+    }
+
+    try {
+      BluetoothService appService = services.firstWhere(
+          (s) => s.uuid == Guid('c3e7737a-46c0-434a-9d80-9acbff52cfc9'));
+      appDataUuid = appService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('1726c56f-8f91-4020-a54a-fc04d233edee'));
+      hasAppService = true;
+    } catch (e) {
+      printLog("Error al configurar el servicio de app: $e");
+      hasAppService = false;
+    }
+
+    try {
+      BluetoothService tempService = services.firstWhere(
+          (s) => s.uuid == Guid('f0eff885-8e19-4e39-af05-8bf44570dd25'));
+      temperatureUuid = tempService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('e6793e60-7326-4894-9bed-0984174778c0'));
+      hasTemperatureService = true;
+    } catch (e) {
+      printLog("Error al configurar el servicio de temperatura: $e");
+      hasTemperatureService = false;
+    }
+
+    try {
+      BluetoothService otaService = services.firstWhere(
+          (s) => s.uuid == Guid('1d16c562-f0e3-484f-ac35-02294691dcd7'));
+      otaBleUuid = otaService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('6af793f0-efc2-42f7-ad70-1b9ad5df5d98'));
+      otaWifiUuid = otaService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('8562865a-deff-49aa-ab96-010ea2d20b0b'));
+      hasOtaService = true;
+    } catch (e) {
+      printLog("Error al configurar el servicio OTA: $e");
+      hasOtaService = false;
+    }
+
+    try {
+      BluetoothService awsService = services.firstWhere(
+          (s) => s.uuid == Guid('7148ba3e-9d37-4f16-9f86-2be696350a97'));
+      awsUuid = awsService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('1387ef2f-ce09-4cfc-bb0e-80dd82d391de'));
+      hasAwsService = true;
+    } catch (e) {
+      printLog("Error al configurar el servicio AWS: $e");
+      hasAwsService = false;
+    }
+
+    try {
+      BluetoothService bluetoothService = services.firstWhere(
+          (s) => s.uuid == Guid('57a3a83d-0771-4bc6-801a-82516517f088'));
+      bleDataUuid = bluetoothService.characteristics.firstWhere(
+          (c) => c.uuid == Guid('6d698617-4d87-4400-8ff7-eb256ed17cef'));
+      hasBluetoothService = true;
+    } catch (e) {
+      printLog("Error al configurar el servicio Bluetooth: $e");
+      hasBluetoothService = false;
+    }
+  }
+
+  /// 027136_IOT (riego 10 zonas): IODEVICE (MessagePack), vars (texto),
+  /// ROUTINE (MessagePack) y OTA legacy (notify).
+  /// El pliego no aclara en qué servicio cae cada una, así que se buscan
+  /// en todos los servicios descubiertos.
+  void _setupRiego027136(List<BluetoothService> services) {
+    final chars = services.expand((s) => s.characteristics).toList();
+    BluetoothCharacteristic find(String uuid) =>
+        chars.firstWhere((c) => c.uuid == Guid(uuid));
+
+    ioUuid = find('03b1c5d9-534a-4980-aed3-f59615205216');
+    varsUuid = find('52a2f121-a8e3-468c-a5de-45dca9a2a207');
+    routineUuid = find('a4c7e921-3b65-4f18-9d02-71b6c8e50314');
+    otaUuid = find('ae995fcd-2c7a-4675-84f8-332caf784e9f');
+
+    // INFO/TOOLS legacy: en la rama legacy ya están resueltas; si el equipo
+    // entra como nueva generación (180A) se intentan resolver igual, porque
+    // zonas habilitadas (cmd 16) y burneo (cmd 15) solo existen por TOOLS.
+    try {
+      infoUuid = find('fc5c01f9-18de-4a75-848b-d99a198da9be');
+      toolsUuid = find('89925840-3d11-4676-bf9b-62961456b570');
+    } catch (e) {
+      printLog('027136 sin INFO/TOOLS legacy: $e');
     }
   }
 

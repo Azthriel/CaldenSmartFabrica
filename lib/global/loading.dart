@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:caldensmartfabrica/aws/mqtt/mqtt.dart';
 import 'package:caldensmartfabrica/master.dart';
+import 'package:caldensmartfabrica/devices/riego027136.dart';
 import 'package:flutter/material.dart';
 import 'package:msgpack_dart/msgpack_dart.dart';
 import '../aws/dynamo/dynamo.dart';
@@ -72,6 +73,9 @@ class LoadState extends State<LoadingPage> {
             break;
           case '027345_IOT':
             navigatorKey.currentState?.pushReplacementNamed('/termotanque');
+            break;
+          case '027136_IOT':
+            navigatorKey.currentState?.pushReplacementNamed('/riego027136');
             break;
         }
       } else {
@@ -152,6 +156,10 @@ class LoadState extends State<LoadingPage> {
 
         printLog('Datos totales: ${bluetoothManager.data}', "Cyan");
 
+        if (pc == '027136_IOT') {
+          await riegoPrecharge();
+        }
+
         hasSensor = hasDallasSensor(pc, hardwareVersion);
 
         if (!hasSensor) {
@@ -206,7 +214,10 @@ class LoadState extends State<LoadingPage> {
                 sparkSpeed = parts2.length > 10 ? parts2[10] : '64';
                 valvePulseTime = parts2.length > 11 ? parts2[11] : '5';
                 offsetEnabled = parts2.length > 12 ? parts2[12] == '1' : true;
-                voltageLevel = parts2.length > 13 ? parts2[13] == '1' : false;
+                // 13: ipeak · 14: supply_present · 15: low_bat
+                currentRegulation = parts2.length > 13 ? parts2[13] : '';
+                supplyPresent = parts2.length > 14 ? parts2[14] : '';
+                lowBattery = parts2.length > 15 ? parts2[15] : '';
               } else {
                 offsetEnabled = parts2.length > 10 ? parts2[10] == '1' : true;
               }
@@ -224,7 +235,10 @@ class LoadState extends State<LoadingPage> {
                 sparkSpeed = parts2.length > 9 ? parts2[9] : '64';
                 valvePulseTime = parts2.length > 10 ? parts2[10] : '5';
                 offsetEnabled = parts2.length > 11 ? parts2[11] == '1' : true;
-                voltageLevel = parts2.length > 12 ? parts2[12] == '1' : false;
+                // 12: ipeak · 13: supply_present · 14: low_bat
+                currentRegulation = parts2.length > 12 ? parts2[12] : '';
+                supplyPresent = parts2.length > 13 ? parts2[13] : '';
+                lowBattery = parts2.length > 14 ? parts2[14] : '';
               } else {
                 offsetEnabled = parts2.length > 9 ? parts2[9] == '1' : true;
               }
@@ -309,9 +323,14 @@ class LoadState extends State<LoadingPage> {
             alertMinFlag = partes[4] == '1';
             alertMaxTemp = partes[5];
             alertMinTemp = partes[6];
-            coldStart = partes[7] == '1';
-            startupEval = partes[8] == '1';
-            dallasTemp = partes[9];
+
+            partes.length > 7 ? coldStart = partes[7] == '1' : false;
+            partes.length > 8 ? startupEval = partes[8] == '1' : false;
+            partes.length > 9 ? dallasTemp = partes[9] : dallasTemp = '-666';
+
+            break;
+          case '027136_IOT':
+            await riegoPrecharge();
             break;
         }
       }
